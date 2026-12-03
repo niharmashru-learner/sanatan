@@ -1,0 +1,96 @@
+name: Sanatan render
+run-name: "${{ github.event_name == 'schedule' && 'Scheduled catch-up (today + tomorrow)' || format('Render {0}{1}', inputs.ids || inputs.date || 'today', inputs.force && ' (force)' || '') }}"
+
+on:
+  schedule:
+    # Four catch-up runs a day (IST): 02:22, 07:22, 12:22, 17:22. Each makes every video for TODAY and TOMORROW
+    # that is not ready yet. Ready videos are skipped, so a missed run is simply picked up by the next one.
+    # The posting time comes from the Slot column in the Sheet, not from these times.
+    - cron: '52 20 * * *'
+    - cron: '52 1 * * *'
+    - cron: '52 6 * * *'
+    - cron: '52 11 * * *'
+  workflow_dispatch:
+    inputs:
+      date:
+        description: 'Date (YYYY-MM-DD, IST). Empty = today + tomorrow'
+        required: false
+        default: ''
+      ids:
+        description: 'Specific IDs, comma-separated (e.g. SD-004). Overrides date'
+        required: false
+        default: ''
+      force:
+        description: 'Make again even if already ready'
+        type: boolean
+        default: false
+
+concurrency:
+  group: sanatan-render
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+
+      - name: Install ffmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+
+      - name: Install Python packages
+        run: pip install -r requirements.txt
+
+      - name: Check the content bank (60 items, every quiz answer valid)
+        run: python -c "import sys; sys.path.insert(0,'content'); import bank; print('bank ok')"
+
+      # Sarvam audio is cached, so a retry or a re-render of unchanged lines costs no credits.
+      - name: Restore voice cache
+        uses: actions/cache@v4
+        with:
+          path: cache/voice
+          key: voice-${{ github.run_id }}
+          restore-keys: voice-
+
+      - name: Render, QC, upload to Drive, update Sheet
+        env:
+          APPS_SCRIPT_URL: ${{ secrets.APPS_SCRIPT_URL }}
+          APPS_SCRIPT_KEY: ${{ secrets.APPS_SCRIPT_KEY }}
+          SARVAM_API_KEY: ${{ secrets.SARVAM_API_KEY }}
+          SD_REQUIRE_SARVAM: '1'
+          IN_IDS: ${{ inputs.ids }}
+          IN_DATE: ${{ inputs.date }}
+          IN_FORCE: ${{ inputs.force }}
+        run: |
+          ARGS=()
+          if [ -n "$IN_IDS" ]; then ARGS+=(--ids "$IN_IDS"); elif [ -n "$IN_DATE" ]; then ARGS+=(--date "$IN_DATE"); fi
+          if [ "$IN_FORCE" = "true" ]; then ARGS+=(--force); fi
+          python tools/run_daily.py "${ARGS[@]}"
+
+      - name: Commit production log
+        if: always()
+        run: |
+          git config user.name  "sanatan-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add data/production_log.jsonl 2>/dev/null || true
+          if ! git diff --cached --quiet; then
+            git commit -m "log: render run ${{ github.run_id }}"
+            git pull --rebase --autostash && git push
+          fi
+
+      - name: Keep QC reports from failed runs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qc-reports-${{ github.run_id }}
+          path: out/**/manifest.json
+          retention-days: 14
