@@ -1,0 +1,1 @@
+{"id": "SD-001", "event": "failed", "error": "upload failed: Apps Script youtube failed: YouTube is connected to \"JAY SHREE KATHAA\", not \"Sanatan Dil Se\". Upload stopped. Run checkYoutubeChannel() and follow the steps in SETUP.", "at": "2026-12-03T19:30:31+00:00"}
