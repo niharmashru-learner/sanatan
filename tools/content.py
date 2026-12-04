@@ -46,6 +46,8 @@ def row_to_item(r):
         if not g('Hook'): raise ValueError('Hook is empty')
         if not g('Seekh'): raise ValueError('Seekh is empty')
         item.update(hook=g('Hook'), lines=lines, seekh=g('Seekh'))
+        sc = [x.strip() for x in g('Scenes').split('\n')] if g('Scenes') else None   # optional column: one scene per script line
+        if sc: item['scenes'] = sc + [''] * (len(lines) - len(sc))
     return item
 
 
