@@ -93,8 +93,11 @@ def main():
                     if result.get('voice_text'): fields['Voice Text'] = result['voice_text']
                     gapps.call('status', id=sid, fields=fields, event='ready',
                                detail=f"{result['qc']['duration']}s, QC passed, voice {sarvam.MODEL}/{sarvam.SPEAKER}")
-                    yt = gapps.call('youtube', id=sid)
-                    if yt.get('status'): print(sid, 'YouTube:', yt['status'])
+                    try:                     # a YouTube problem never undoes a finished video: it stays READY in Drive
+                        yt = gapps.call('youtube', id=sid, retries=1)
+                        if yt.get('status'): print(sid, 'YouTube:', yt['status'])
+                    except Exception as ex:
+                        print(sid, 'YouTube upload skipped:', ex); log_event(dict(id=sid, event='youtube_failed', error=str(ex)))
                 summary.append((sid, f"READY {result['qc']['duration']}s")); log_event(dict(id=sid, event='ready', duration=result['qc']['duration']))
                 continue
             except Exception as ex:
