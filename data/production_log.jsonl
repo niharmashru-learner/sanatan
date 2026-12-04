@@ -4,3 +4,13 @@
 {"id": "SD-002", "event": "attempt_failed", "attempt": 1, "error": "duration_50_95s: 46.0", "at": "2026-12-04T17:37:43+00:00"}
 {"id": "SD-002", "event": "attempt_failed", "attempt": 2, "error": "duration_50_95s: 46.0", "at": "2026-12-04T17:40:12+00:00"}
 {"id": "SD-002", "event": "failed", "error": "duration_50_95s: 46.0", "at": "2026-12-04T17:40:12+00:00"}
+{"id": "SD-001", "event": "ready", "duration": 62.63, "at": "2026-12-04T20:01:40+00:00"}
+{"id": "SD-002", "event": "attempt_failed", "attempt": 1, "error": "duration_50_95s: 47.13", "at": "2026-12-04T20:04:49+00:00"}
+{"id": "SD-002", "event": "attempt_failed", "attempt": 2, "error": "duration_50_95s: 47.13", "at": "2026-12-04T20:07:27+00:00"}
+{"id": "SD-002", "event": "failed", "error": "duration_50_95s: 47.13", "at": "2026-12-04T20:07:27+00:00"}
+{"id": "SD-003", "event": "ready", "duration": 72.6, "at": "2026-12-04T20:11:52+00:00"}
+{"id": "SD-004", "event": "ready", "duration": 66.53, "at": "2026-12-04T20:17:40+00:00"}
+{"id": "SD-005", "event": "attempt_failed", "attempt": 1, "error": "duration_50_95s: 43.75", "at": "2026-12-04T20:20:31+00:00"}
+{"id": "SD-005", "event": "attempt_failed", "attempt": 2, "error": "duration_50_95s: 43.75", "at": "2026-12-04T20:22:55+00:00"}
+{"id": "SD-005", "event": "failed", "error": "duration_50_95s: 43.75", "at": "2026-12-04T20:22:55+00:00"}
+{"id": "SD-006", "event": "ready", "duration": 69.12, "at": "2026-12-04T20:27:12+00:00"}
