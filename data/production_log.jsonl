@@ -14,3 +14,6 @@
 {"id": "SD-005", "event": "attempt_failed", "attempt": 2, "error": "duration_50_95s: 43.75", "at": "2026-12-04T20:22:55+00:00"}
 {"id": "SD-005", "event": "failed", "error": "duration_50_95s: 43.75", "at": "2026-12-04T20:22:55+00:00"}
 {"id": "SD-006", "event": "ready", "duration": 69.12, "at": "2026-12-04T20:27:12+00:00"}
+{"id": "SD-002", "event": "attempt_failed", "attempt": 1, "error": "duration_50_95s: 47.3", "at": "2026-12-04T20:40:59+00:00"}
+{"id": "SD-002", "event": "attempt_failed", "attempt": 2, "error": "duration_50_95s: 47.3", "at": "2026-12-04T20:43:43+00:00"}
+{"id": "SD-002", "event": "failed", "error": "duration_50_95s: 47.3", "at": "2026-12-04T20:43:43+00:00"}
