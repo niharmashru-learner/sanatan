@@ -6,7 +6,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..')); sys.path.insert(0, ROOT)
-from engine import audio, sarvam
+from engine import audio, sarvam, scenes as SC
 
 W, H, FPS = 1080, 1920, 30
 FD = os.path.join(ROOT, 'assets', 'fonts')
@@ -289,6 +289,10 @@ def header(d, t, item, alpha=255):
     fm = F('semi', 30); d.text((W / 2 - tw(CHANNEL, fm) / 2, 76), CHANNEL, font=fm, fill=MUTE + (int(alpha * 0.8),))
 
 
+STAGE_Y = 460
+PLACE_OF = {'mountain': 'mountain', 'wave': 'water', 'star': 'night', 'flame': 'palace', 'sun': 'palace', 'arrow': 'forest'}
+
+
 def keyword(sub):
     m = re.findall(r'\{([^}]*)\}', sub)
     return m[-1] if m else None
@@ -325,23 +329,26 @@ def frame_story(item, T, cues, t, em, emb):
             y += f.size * 1.18
         return im, d
     if not in_seekh and not in_outro:
-        # emblem + current keyword + progress beads
-        k = ease(seg(t, he, he + 0.8)); es = int(500 * (0.6 + 0.4 * k) * (1 + 0.03 * math.sin(t * 2.2)))
-        e2 = em.resize((es, es), Image.BILINEAR)
-        if k < 1: e2.putalpha(e2.split()[-1].point(lambda v: int(v * k)))
-        im.alpha_composite(e2, (W // 2 - es // 2, cy - es // 2 - 30))
+        # acted scene for the current line + keyword + progress beads
+        k = ease(seg(t, he, he + 0.8))
         story = [x for x in T['lines'] if x[0] == 'story']; cur = None; idx = 0
         for i, (_, a, b, sub) in enumerate(story):
             if a - 0.1 <= t: idx = i; kw = keyword(sub); cur = (kw, a) if kw else cur
+        plan = item['_plan']; a0 = story[idx][1]
+        kin = ease(seg(t, a0 - 0.15, a0 + 0.45))
+        if idx > 0 and kin < 1:
+            im.alpha_composite(SC.draw_scene(plan[idx - 1], t, alpha=k), (0, STAGE_Y))
+        same = idx > 0 and plan[idx]['actors'] == plan[idx - 1]['actors']
+        im.alpha_composite(SC.draw_scene(plan[idx], t, alpha=k * (kin if idx > 0 else 1), enter=1.0 if same else ease(seg(t, a0 - 0.15, a0 + 0.7))), (0, STAGE_Y))
         if cur:
             kw, a = cur; pk = ease(seg(t, a, a + 0.35)); f = F('disp', 100)
             if tw(kw, f) > 940: f = F('disp', max(60, int(100 * 940 / tw(kw, f))))
             s = 0.85 + 0.15 * pk; ff = F('disp', max(40, int(f.size * s)))
-            d.text((W / 2 - tw(kw, ff) / 2, 1230 + (1 - pk) * 30), kw, font=ff, fill=GOLD + (int(255 * pk),))
+            d.text((W / 2 - tw(kw, ff) / 2, 1250 + (1 - pk) * 30), kw, font=ff, fill=GOLD + (int(255 * pk),))
         n = len(story); gap = min(46, 820 / max(1, n)); x0 = W / 2 - gap * (n - 1) / 2
         for i in range(n):
             r = 9 if i == idx else 6; col = SAF + (255,) if i <= idx else MUTE + (90,)
-            d.ellipse((x0 + i * gap - r, 1400 - r, x0 + i * gap + r, 1400 + r), fill=col)
+            d.ellipse((x0 + i * gap - r, 1410 - r, x0 + i * gap + r, 1410 + r), fill=col)
         subs(d, t, cues)
         return im, d
     if in_seekh:
@@ -541,6 +548,7 @@ def produce(item, out_root=None):
     T, voice, cues, sfx, new_cell, lines = build_timeline(item, cache)
     dur = T['dur']
     em = emblem(item.get('icon') or 'diya', 500); emb = Embers()
+    if item['type'] != 'QUIZ': item['_plan'] = SC.plan(item['lines'], item.get('scenes'), PLACE_OF.get(item.get('icon')))
     fn = frame_quiz if item['type'] == 'QUIZ' else frame_story
     def frame(t):
         im, d = fn(item, T, cues, t, em, emb)
@@ -570,6 +578,7 @@ if __name__ == '__main__':
     if a.frames:
         cache = os.path.join(ROOT, 'cache', 'voice'); T, voice, cues, sfx, nc, lines = build_timeline(item, cache)
         em = emblem(item.get('icon') or 'diya', 500); emb = Embers(); fn = frame_quiz if item['type'] == 'QUIZ' else frame_story
+        if item['type'] != 'QUIZ': item['_plan'] = SC.plan(item['lines'], item.get('scenes'), PLACE_OF.get(item.get('icon')))
         os.makedirs(os.path.join(ROOT, 'out', 'frames'), exist_ok=True)
         for ts in a.frames.split(','):
             t = float(ts); im, _ = fn(item, T, cues, t, em, emb)
