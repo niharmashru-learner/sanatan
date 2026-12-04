@@ -1,3 +1,6 @@
 {"id": "SD-001", "event": "failed", "error": "upload failed: Apps Script youtube failed: YouTube is connected to \"JAY SHREE KATHAA\", not \"Sanatan Dil Se\". Upload stopped. Run checkYoutubeChannel() and follow the steps in SETUP.", "at": "2026-12-03T19:30:31+00:00"}
 {"id": "SD-002", "event": "failed", "error": "RuntimeError: Sarvam rejected the API key (check the SARVAM_API_KEY secret). HTTP 403: {\"error\":{\"message\":\"Invalid or missing authentication credentials\",\"code\":\"invalid_api_key_error\",\"request_id\":\"20261203_3bb422af-9b9b-485d-812b-846c193b2188\"}}", "at": "2026-12-03T20:13:33+00:00"}
 {"id": "SD-002", "event": "failed", "error": "RuntimeError: Sarvam rejected the API key (check the SARVAM_API_KEY secret). HTTP 403: {\"error\":{\"message\":\"Invalid or missing authentication credentials\",\"code\":\"invalid_api_key_error\",\"request_id\":\"20261204_86ba59ed-16d5-4c1a-aebc-1c9cacdb99e3\"}}", "at": "2026-12-04T17:29:15+00:00"}
+{"id": "SD-002", "event": "attempt_failed", "attempt": 1, "error": "duration_50_95s: 46.0", "at": "2026-12-04T17:37:43+00:00"}
+{"id": "SD-002", "event": "attempt_failed", "attempt": 2, "error": "duration_50_95s: 46.0", "at": "2026-12-04T17:40:12+00:00"}
+{"id": "SD-002", "event": "failed", "error": "duration_50_95s: 46.0", "at": "2026-12-04T17:40:12+00:00"}
