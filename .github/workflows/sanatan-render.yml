@@ -53,19 +53,26 @@ jobs:
       - name: Check the content bank (60 items, every quiz answer valid)
         run: python -c "import sys; sys.path.insert(0,'content'); import bank; print('bank ok')"
 
-      # Sarvam audio is cached, so a retry or a re-render of unchanged lines costs no credits.
-      - name: Restore voice cache
+      # Sarvam audio and OpenAI pictures are cached, so a retry or a re-render of unchanged lines costs nothing.
+      - name: Restore voice and picture cache
         uses: actions/cache@v4
         with:
-          path: cache/voice
-          key: voice-${{ github.run_id }}
-          restore-keys: voice-
+          path: |
+            cache/voice
+            cache/images
+          key: media-${{ github.run_id }}
+          restore-keys: |
+            media-
+            voice-
 
       - name: Render, QC, upload to Drive, update Sheet
         env:
           APPS_SCRIPT_URL: ${{ secrets.APPS_SCRIPT_URL }}
           APPS_SCRIPT_KEY: ${{ secrets.APPS_SCRIPT_KEY }}
           SARVAM_API_KEY: ${{ secrets.SARVAM_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
           SD_REQUIRE_SARVAM: '1'
           IN_IDS: ${{ inputs.ids }}
           IN_DATE: ${{ inputs.date }}
