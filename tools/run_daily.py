@@ -5,7 +5,7 @@ The Google Sheet is the source of truth: dates, times, scripts and quiz question
 A video is READY only if the MP4 passed every QC check and was uploaded to Drive."""
 import os, sys, json, argparse, datetime as dt, traceback
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..')); sys.path.insert(0, ROOT); sys.path.insert(0, os.path.join(ROOT, 'tools'))
-from engine import sanatan, sarvam, gapps
+from engine import sanatan, sarvam, gapps, aiimg
 import content
 
 IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
@@ -47,10 +47,12 @@ def main():
     if online:
         cfg = gapps.call('config').get('settings', {})
         sarvam.configure(cfg.get('SARVAM_MODEL'), cfg.get('SARVAM_SPEAKER'), cfg.get('SARVAM_PACE'))
+        aiimg.configure(cfg.get('OPENAI_IMAGE_MODEL'), cfg.get('OPENAI_IMAGE_QUALITY'))
         if cfg.get('CHANNEL_NAME'): sanatan.CHANNEL = cfg['CHANNEL_NAME']
         rows = gapps.call('rows')['rows']
     else:
         rows = content.local_rows(); print('(offline: reading data/content.json)')
+    print('pictures:', {'cloudflare': 'Cloudflare ' + aiimg.CF_IMG + ' (free quota)', 'openai': 'OpenAI ' + aiimg.MODEL}.get(aiimg.provider(), 'drawn scenes (no picture secrets set)'))
     print('voice:', sarvam.MODEL, sarvam.SPEAKER, 'pace', sarvam.PACE, '' if sarvam.enabled() else '(preview voice, SARVAM_API_KEY not set)')
     today = dt.datetime.now(IST).date()
     days = [a.date] if a.date else [today.isoformat(), (today + dt.timedelta(days=1)).isoformat()]
@@ -76,9 +78,11 @@ def main():
                 result = sanatan.produce(item)
                 if result['status'] == 'COMPLETED': break
                 err = '; '.join(c['check'] + ': ' + c['detail'] for c in result['qc']['checks'] if not c['passed'])
+            except aiimg.QuotaError as ex:
+                err = 'WAIT: ' + str(ex); break
             except Exception as ex:
                 err = f'{type(ex).__name__}: {ex}'; traceback.print_exc()
-                if 'rejected the API key' in str(ex): break
+                if 'rejected' in str(ex): break
             log_event(dict(id=sid, event='attempt_failed', attempt=attempt, error=err))
         if result and result['status'] == 'COMPLETED':
             try:
@@ -89,7 +93,7 @@ def main():
                     vid = links[f'{sid}.mp4']
                     fields = {'Status': 'READY', 'Video Link': vid['url'], 'Video File ID': vid['id'],
                               'Thumbnail Link': links[f'{sid}_thumb_1280x720.jpg']['url'], 'Cover Link': links[f'{sid}_cover_1080x1920.jpg']['url'],
-                              'Subtitles Link': links[f'{sid}.srt']['url'], 'Last Error': '; '.join(sarvam.notes)[:400]}
+                              'Subtitles Link': links[f'{sid}.srt']['url'], 'Last Error': '; '.join(sarvam.notes + aiimg.notes[-2:])[:400]}
                     if result.get('voice_text'): fields['Voice Text'] = result['voice_text']
                     gapps.call('status', id=sid, fields=fields, event='ready',
                                detail=f"{result['qc']['duration']}s, QC passed, voice {sarvam.MODEL}/{sarvam.SPEAKER}")
@@ -102,15 +106,20 @@ def main():
                 continue
             except Exception as ex:
                 err = f'upload failed: {ex}'
+        if str(err).startswith('WAIT: '):          # free picture quota used up: not a failure, the next run continues
+            summary.append((sid, 'waiting for picture quota')); log_event(dict(id=sid, event='waiting', error=err))
+            if online: gapps.call('status', id=sid, fields={'Status': 'PENDING', 'Last Error': str(err)[6:400]}, event='waiting', detail=str(err)[6:300])
+            continue
         failed += 1; summary.append((sid, f'FAILED: {str(err)[:200]}'))
         log_event(dict(id=sid, event='failed', error=err))
         if online:
             try: gapps.call('status', id=sid, fields={'Status': 'FAILED', 'Last Error': str(err)[:500]}, event='failed', detail=str(err)[:500])
             except Exception as ex: print('sheet update failed:', ex)
     lines = ['| Video | Result |', '|---|---|'] + [f'| {i} | {x} |' for i, x in summary] or ['nothing due']
-    print('\n'.join(lines)); print('Sarvam characters used this run:', sarvam.used_chars[0])
+    print('\n'.join(lines)); print('Sarvam characters used this run:', sarvam.used_chars[0], '| AI pictures made:', aiimg.made[0])
+    for n in aiimg.notes[-5:]: print('OpenAI:', n)
     if os.environ.get('GITHUB_STEP_SUMMARY'):
-        open(os.environ['GITHUB_STEP_SUMMARY'], 'a').write('## Sanatan render\n' + '\n'.join(lines) + f'\n\nSarvam characters: {sarvam.used_chars[0]}\n')
+        open(os.environ['GITHUB_STEP_SUMMARY'], 'a').write('## Sanatan render\n' + '\n'.join(lines) + f'\n\nSarvam characters: {sarvam.used_chars[0]} · OpenAI pictures: {aiimg.made[0]}\n' + ''.join(f'\n- {n}' for n in aiimg.notes[-5:]))
     return 1 if failed else 0
 
 

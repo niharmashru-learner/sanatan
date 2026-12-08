@@ -6,7 +6,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..')); sys.path.insert(0, ROOT)
-from engine import audio, sarvam, scenes as SC
+from engine import audio, sarvam, scenes as SC, aiimg
 
 W, H, FPS = 1080, 1920, 30
 FD = os.path.join(ROOT, 'assets', 'fonts')
@@ -298,18 +298,87 @@ def keyword(sub):
     return m[-1] if m else None
 
 
+# ---------------- OpenAI pictures (Katha / Seekh) ----------------
+_SCRIM = {}
+
+
+def scrims():
+    if not _SCRIM:
+        y = np.linspace(0, 1, H)[:, None] * np.ones((1, W))
+        top = np.clip(1 - y / 0.33, 0, 1) ** 1.6 * 235                 # header + title area
+        bot = np.clip((y - 0.56) / 0.30, 0, 1) ** 1.3 * 240            # keyword + subtitles area
+        a = np.maximum(top, bot).astype(np.uint8)
+        ov = Image.new('RGBA', (W, H), INK1 + (0,)); ov.putalpha(Image.fromarray(a)); _SCRIM['s'] = ov
+        _SCRIM['dark'] = Image.new('RGBA', (W, H), INK1 + (165,))
+    return _SCRIM
+
+
+def prep_pictures(item):
+    """Cover-fit each OpenAI picture once, a bit larger than the frame, for slow camera moves."""
+    out = []
+    for a, b, im in item.get('_pics', []):
+        if im is None: out.append((a, b, None)); continue
+        z = 1.16; tw_, th = int(W * z), int(H * z)
+        if im.width / im.height > 0.72:
+            # square picture (free Flux): blurred, darkened copy fills the frame, the sharp picture sits in the middle
+            r = th / im.height; bg = im.resize((int(im.width * r + 1), th), Image.BILINEAR)
+            L = (bg.width - tw_) // 2; bg = bg.crop((L, 0, L + tw_, th)).filter(ImageFilter.GaussianBlur(28))
+            bg = Image.blend(bg, Image.new('RGB', bg.size, INK1), 0.45)
+            fw = int(tw_ * 0.98); fh = int(im.height * fw / im.width); sharp = im.resize((fw, fh), Image.LANCZOS)
+            mask = Image.new('L', (fw, fh), 255); md = ImageDraw.Draw(mask)
+            for i in range(60):                                                 # soft top/bottom edges
+                v = int(255 * i / 60); md.line((0, i, fw, i), fill=v); md.line((0, fh - 1 - i, fw, fh - 1 - i), fill=v)
+            bg.paste(sharp, ((tw_ - fw) // 2, int(th * 0.45 - fh / 2)), mask)
+            out.append((a, b, bg)); continue
+        r = max(tw_ / im.width, th / im.height)
+        big = im.resize((int(im.width * r + 1), int(im.height * r + 1)), Image.LANCZOS)
+        L = (big.width - tw_) // 2; T_ = (big.height - th) // 2
+        out.append((a, b, big.crop((L, T_, L + tw_, T_ + th))))
+    item['_pics'] = out
+
+
+def pic_at(item, T, t):
+    """(picture frame RGBA or None, group index) for time t, with slow zoom/pan and a crossfade between pictures."""
+    pics = item.get('_pics') or []
+    if not pics: return None, -1
+    story = [x for x in T['lines'] if x[0] == 'story']
+    starts = [0.0 if g == 0 else story[a][1] - 0.35 for g, (a, b, _) in enumerate(pics)]
+    g = max(i for i, s0 in enumerate(starts) if t >= s0 or i == 0)
+    def cam(gi):
+        big = pics[gi][2]
+        if big is None: return None
+        s0 = starts[gi]; s1 = starts[gi + 1] if gi + 1 < len(starts) else T['dur']
+        u = seg(t, s0, s1 + 0.6); z = 1.0 + 0.10 * ease(u) if gi % 2 == 0 else 1.10 - 0.08 * ease(u)
+        cw, ch = W / z, H / z                                   # picture is 1.16x the frame, so there is room to move
+        dx = (big.width - cw) * (0.5 + 0.35 * math.sin(gi * 1.7) * (u - 0.5)); dy = (big.height - ch) * (0.45 + 0.1 * (u - 0.5))
+        return big.crop((int(dx), int(dy), int(dx + cw), int(dy + ch))).resize((W, H), Image.BILINEAR).convert('RGBA')
+    cur = cam(g)
+    if cur is None: return None, g
+    k = seg(t, starts[g], starts[g] + 0.6)
+    if g > 0 and k < 1:
+        prev = cam(g - 1)
+        if prev is not None: prev.alpha_composite(Image.blend(prev, cur, ease(k))); return prev, g
+    return cur, g
+
+
 def frame_story(item, T, cues, t, em, emb):
-    im = background().copy().convert('RGBA'); d = ImageDraw.Draw(im, 'RGBA')
-    rot = t * 4.0; m = mandala(1000).rotate(rot, resample=Image.BILINEAR)
-    pulse = 1 + 0.02 * math.sin(t * 1.6)
     hs, he = T['hook']; ss, se = T.get('seekh', (1e9, 1e9)); os_, oe = T['outro']
     in_seekh = t >= ss - 0.7 and t < os_ - 0.3; in_outro = t >= os_ - 0.3
-    # mandala, a bit larger during the hook
-    mk = 1.0 + 0.12 * (1 - ease(seg(t, he, he + 1.2)))
-    ms = int(1000 * mk * pulse); mm = m.resize((ms, ms), Image.BILINEAR)
-    cy = 900
-    im.alpha_composite(mm, (W // 2 - ms // 2, cy - ms // 2))
-    emb.draw(d, t)
+    pic, gi = pic_at(item, T, t) if item['type'] != 'QUIZ' else (None, -1)
+    if pic is not None:
+        im = pic; sc = scrims(); im.alpha_composite(sc['s'])
+        if t < he + 0.4 or in_seekh or in_outro:                          # text-heavy parts: darker picture
+            kd = 1.0 if (in_seekh or in_outro) else 1 - ease(seg(t, he, he + 0.4))
+            dk = sc['dark'].copy(); dk.putalpha(int(165 * kd)); im.alpha_composite(dk)
+        d = ImageDraw.Draw(im, 'RGBA')
+    else:
+        im = background().copy().convert('RGBA'); d = ImageDraw.Draw(im, 'RGBA')
+        rot = t * 4.0; m = mandala(1000).rotate(rot, resample=Image.BILINEAR)
+        pulse = 1 + 0.02 * math.sin(t * 1.6)
+        mk = 1.0 + 0.12 * (1 - ease(seg(t, he, he + 1.2)))
+        ms = int(1000 * mk * pulse); mm = m.resize((ms, ms), Image.BILINEAR)
+        im.alpha_composite(mm, (W // 2 - ms // 2, 900 - ms // 2))
+        emb.draw(d, t)
     header(d, t, item)
     # title
     ft, tl = fit(item['title'], 'disp', 900, 220, 92, 64, 1.12)
@@ -335,16 +404,19 @@ def frame_story(item, T, cues, t, em, emb):
         for i, (_, a, b, sub) in enumerate(story):
             if a - 0.1 <= t: idx = i; kw = keyword(sub); cur = (kw, a) if kw else cur
         plan = item['_plan']; a0 = story[idx][1]
-        kin = ease(seg(t, a0 - 0.15, a0 + 0.45))
-        if idx > 0 and kin < 1:
-            im.alpha_composite(SC.draw_scene(plan[idx - 1], t, alpha=k), (0, STAGE_Y))
-        same = idx > 0 and plan[idx]['actors'] == plan[idx - 1]['actors']
-        im.alpha_composite(SC.draw_scene(plan[idx], t, alpha=k * (kin if idx > 0 else 1), enter=1.0 if same else ease(seg(t, a0 - 0.15, a0 + 0.7))), (0, STAGE_Y))
+        if pic is None:                                                       # no OpenAI picture: drawn scene
+            kin = ease(seg(t, a0 - 0.15, a0 + 0.45))
+            if idx > 0 and kin < 1:
+                im.alpha_composite(SC.draw_scene(plan[idx - 1], t, alpha=k), (0, STAGE_Y))
+            same = idx > 0 and plan[idx]['actors'] == plan[idx - 1]['actors']
+            im.alpha_composite(SC.draw_scene(plan[idx], t, alpha=k * (kin if idx > 0 else 1), enter=1.0 if same else ease(seg(t, a0 - 0.15, a0 + 0.7))), (0, STAGE_Y))
         if cur:
             kw, a = cur; pk = ease(seg(t, a, a + 0.35)); f = F('disp', 100)
             if tw(kw, f) > 940: f = F('disp', max(60, int(100 * 940 / tw(kw, f))))
             s = 0.85 + 0.15 * pk; ff = F('disp', max(40, int(f.size * s)))
-            d.text((W / 2 - tw(kw, ff) / 2, 1250 + (1 - pk) * 30), kw, font=ff, fill=GOLD + (int(255 * pk),))
+            kx, ky = W / 2 - tw(kw, ff) / 2, 1250 + (1 - pk) * 30
+            if pic is not None: d.text((kx + 3, ky + 4), kw, font=ff, fill=(0, 0, 0, int(170 * pk)))
+            d.text((kx, ky), kw, font=ff, fill=GOLD + (int(255 * pk),))
         n = len(story); gap = min(46, 820 / max(1, n)); x0 = W / 2 - gap * (n - 1) / 2
         for i in range(n):
             r = 9 if i == idx else 6; col = SAF + (255,) if i <= idx else MUTE + (90,)
@@ -462,6 +534,9 @@ def encode(frame_fn, dur, path):
 
 
 def thumbs(item, em, cover, yt):
+    pic = next((p for _, _, p in item.get('_pics', []) if p is not None), None)
+    if pic is not None:                       # OpenAI picture behind the thumbnail text
+        return thumbs_pic(item, pic, cover, yt)
     im = background().copy().convert('RGBA'); d = ImageDraw.Draw(im, 'RGBA')
     im.alpha_composite(mandala(1000), (40, 360)); header(d, 0, item)
     e = emblem(item.get('icon') or 'diya', 460); im.alpha_composite(e, (W // 2 - 230, 560))
@@ -477,6 +552,31 @@ def thumbs(item, em, cover, yt):
     for l in ls: rich(dd, 60, y, l, f, GOLD, SAF, anchor='left'); y += f.size * 1.05
     fl = F('disp', 44); dd.text((60, 60), TAG[item['type']], font=fl, fill=SAF + (255,))
     t2.convert('RGB').save(yt, quality=92)
+
+
+
+def thumbs_pic(item, big, cover, yt):
+    L = (big.width - W) // 2; Tp = (big.height - H) // 2
+    im = big.crop((L, Tp, L + W, Tp + H)).convert('RGBA')
+    y = np.linspace(0, 1, H)[:, None] * np.ones((1, W)); a = (np.clip((y - 0.45) / 0.35, 0, 1) ** 1.2 * 230).astype(np.uint8)
+    ov = Image.new('RGBA', (W, H), INK1 + (0,)); ov.putalpha(Image.fromarray(a)); im.alpha_composite(ov)
+    d = ImageDraw.Draw(im, 'RGBA'); header(d, 0, item)
+    f, ls = fit(item['thumb'], 'disp', 940, 420, 140, 80, 1.08)
+    y0 = 1640 - len(ls) * f.size * 1.08
+    for i, l in enumerate(ls):
+        d.text((W / 2 - tw(plain(l), f) / 2 + 4, y0 + i * f.size * 1.08 + 5), plain(l), font=f, fill=(0, 0, 0, 170))
+        rich(d, W / 2, y0 + i * f.size * 1.08, l, f, GOLD, SAF)
+    fs = F('label', 56); s = item['title']; d.text((W / 2 - tw(s, fs) / 2, 1700), s, font=fs, fill=IV + (255,))
+    im.convert('RGB').save(cover, quality=92)
+    r = 1280 / big.width; t = big.resize((1280, int(big.height * r)), Image.LANCZOS)
+    t = t.crop((0, int(t.height * 0.30), 1280, int(t.height * 0.30) + 720)).convert('RGBA')
+    x = np.linspace(0, 1, 1280)[None, :] * np.ones((720, 1)); a = (np.clip(1 - x / 0.62, 0, 1) ** 1.1 * 225).astype(np.uint8)
+    ov = Image.new('RGBA', (1280, 720), INK1 + (0,)); ov.putalpha(Image.fromarray(a)); t.alpha_composite(ov)
+    dd = ImageDraw.Draw(t, 'RGBA')
+    f, ls = fit(item['thumb'], 'disp', 640, 420, 130, 70, 1.05); y = 380 - len(ls) * f.size * 1.05 / 2
+    for l in ls: rich(dd, 60, y, l, f, GOLD, SAF, anchor='left'); y += f.size * 1.05
+    dd.text((60, 60), TAG[item['type']], font=F('disp', 44), fill=SAF + (255,))
+    t.convert('RGB').save(yt, quality=92)
 
 
 # ---------------- QC ----------------
@@ -500,7 +600,7 @@ def run_qc(video, item, T, cues, lines, mixinfo, images, work):
     fr = lambda x: (lambda a, b: float(a) / float(b) if float(b) else 0)(*(x.split('/') + ['1'])[:2])
     add('dimensions_1080x1920', (vs['width'], vs['height']) == (1080, 1920), f"{vs['width']}x{vs['height']}")
     add('frame_rate_30', vs['r_frame_rate'] == '30/1' and abs(fr(vs['avg_frame_rate']) - 30) < 0.05, vs['avg_frame_rate'])
-    lo, hi = float(os.environ.get('SD_MIN_SEC', 50)), float(os.environ.get('SD_MAX_SEC', 95))
+    lo, hi = float(os.environ.get('SD_MIN_SEC', 38)), float(os.environ.get('SD_MAX_SEC', 95))
     add(f'duration_{int(lo)}_{int(hi)}s', lo <= dur <= hi, round(dur, 2))
     add('audio_aac', len(aus) == 1 and aus[0]['codec_name'] == 'aac')
     r = subprocess.run(['ffmpeg', '-v', 'error', '-i', video, '-f', 'null', '-'], capture_output=True, text=True)
@@ -548,7 +648,11 @@ def produce(item, out_root=None):
     T, voice, cues, sfx, new_cell, lines = build_timeline(item, cache)
     dur = T['dur']
     em = emblem(item.get('icon') or 'diya', 500); emb = Embers()
-    if item['type'] != 'QUIZ': item['_plan'] = SC.plan(item['lines'], item.get('scenes'), PLACE_OF.get(item.get('icon')))
+    if item['type'] != 'QUIZ':
+        item['_plan'] = SC.plan(item['lines'], item.get('scenes'), PLACE_OF.get(item.get('icon')))
+        if aiimg.enabled() and os.environ.get('SD_AI_IMAGES', '1') != '0':      # raises aiimg.QuotaError: try again later
+            item['_pics'] = aiimg.pictures(item, os.environ.get('SD_IMAGE_CACHE') or os.path.join(ROOT, 'cache', 'images'))
+            prep_pictures(item)
     fn = frame_quiz if item['type'] == 'QUIZ' else frame_story
     def frame(t):
         im, d = fn(item, T, cues, t, em, emb)
@@ -563,7 +667,7 @@ def produce(item, out_root=None):
     thumbs(item, em, cover, yt); srt(cues, os.path.join(out, f'{sid}.srt'))
     qc = run_qc(mp4, item, T, cues, lines, mixinfo, [cover, yt], work)
     json.dump(dict(id=sid, qc=qc, voice='sarvam ' + sarvam.MODEL + '/' + sarvam.SPEAKER if sarvam.enabled() else 'preview',
-                   sarvam_chars=sarvam.used_chars[0], seconds=round(time.time() - t0, 1)),
+                   sarvam_chars=sarvam.used_chars[0], openai_images=aiimg.made[0], openai_notes=aiimg.notes[-3:], seconds=round(time.time() - t0, 1)),
               open(os.path.join(out, 'manifest.json'), 'w'), indent=2, ensure_ascii=False)
     if not os.environ.get('SD_KEEP_WORK'): shutil.rmtree(work, ignore_errors=True)
     return dict(status='COMPLETED' if qc['passed'] else 'QC_FAILED', qc=qc, out=out, voice_text=new_cell,

@@ -48,6 +48,8 @@ def row_to_item(r):
         item.update(hook=g('Hook'), lines=lines, seekh=g('Seekh'))
         sc = [x.strip() for x in g('Scenes').split('\n')] if g('Scenes') else None   # optional column: one scene per script line
         if sc: item['scenes'] = sc + [''] * (len(lines) - len(sc))
+        ip = [x.strip() for x in g('Image Prompts').split('\n')] if g('Image Prompts') else None   # optional: extra details per picture
+        if ip: item['image_prompts'] = ip
     return item
 
 
