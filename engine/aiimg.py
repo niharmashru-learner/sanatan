@@ -22,7 +22,9 @@ STYLE = ('Cinematic 3D animated film still, rich detailed lighting, warm golden 
 
 
 CF_IMG = os.environ.get('CF_IMAGE_MODEL') or '@cf/black-forest-labs/flux-1-schnell'
-CF_LLM = os.environ.get('CF_TEXT_MODEL') or '@cf/meta/llama-3.1-8b-instruct'
+CF_LLM = os.environ.get('CF_TEXT_MODEL') or '@cf/meta/llama-3.3-70b-instruct-fp8-fast'
+PER = int(os.environ.get('SD_LINES_PER_PICTURE') or 1)      # one picture per spoken line
+last_descs = []
 CF_STYLE = ('Cinematic, photorealistic, epic Indian mythology film still, dramatic golden-hour lighting, rich colors, '
             'volumetric light, detailed faces, traditional ancient Indian clothing and jewellery, respectful devotional mood, '
             'shallow depth of field, 35mm film look, no text, no letters, no watermark')
@@ -71,32 +73,45 @@ def _cf(model, body, timeout=180):
 
 
 def cf_descriptions(item, groups, cache_dir):
-    """One English picture description per group of Hinglish lines, from a small free Llama model (cached)."""
+    """One English picture prompt per group of Hinglish lines, written by a free Llama model on Cloudflare (cached).
+    The model first fixes how every character looks, then repeats that look in every prompt, so people stay the same."""
+    global last_descs
     plain = lambda s: re.sub(r'[{}]', '', s)
-    key = hashlib.sha1(json.dumps([CF_LLM, item['title'], [[plain(l) for l in g] for g in groups]]).encode()).hexdigest()[:20]
+    key = hashlib.sha1(json.dumps(['v2', CF_LLM, item['title'], [[plain(l) for l in g] for g in groups]]).encode()).hexdigest()[:20]
     p = os.path.join(cache_dir, f'desc_{key}.json')
-    if os.path.exists(p): return json.load(open(p))
+    if os.path.exists(p):
+        last_descs = json.load(open(p)); return last_descs
     numbered = '\n'.join(f'{i + 1}. ' + ' '.join(plain(l) for l in g) for i, g in enumerate(groups))
-    msg = [{'role': 'system', 'content': 'You write prompts for an image model. Reply with JSON only.'},
-           {'role': 'user', 'content':
-            f'Hindu story "{item["title"]}" ({item["source"]}). Below are {len(groups)} narration parts in Hinglish (Hindi in Roman letters).\n'
-            f'{numbered}\n\nFor each part write ONE English description of a single picture that shows that moment: who is there '
-            '(name them and describe their look, clothes, age), what they are doing, the place and the light. Keep the same look for '
-            'the same person in every part. 40 to 70 words each. No text in the picture. '
-            f'Reply as a JSON array of exactly {len(groups)} strings.'}]
+    ask = (f'Hindu story: "{item["title"]}" (source: {item["source"]}).\n'
+           f'Here are {len(groups)} narration lines in Hinglish (Hindi written in English letters):\n{numbered}\n\n'
+           'Task: write prompts for a photorealistic image model, one picture per line, that show EXACTLY what that line says.\n'
+           'Step 1: write a line starting with CAST: that fixes the look of every person or animal in the story '
+           '(age, skin, hair, clothes, jewellery; for gods use their classic iconography, e.g. Vishnu: blue skin, four arms, '
+           'yellow silk dhoti, golden crown, conch, discus, mace and lotus; Shiva: ash-smeared skin, blue throat, matted hair '
+           'with crescent moon, trident; Hanuman: strong monkey-faced hero with golden-orange fur, red dhoti, golden mace).\n'
+           f'Step 2: write exactly {len(groups)} numbered lines "1. ...", "2. ...". Each one: first the main subject and action, '
+           'then the place, then the light. Repeat the CAST look of every person shown in that picture. Name what is visible, '
+           'not abstract ideas: if a line is about an idea, show the character feeling or doing it. 35 to 60 words each. '
+           'English only. No text in the picture. Reply with nothing else.')
     out = None
     try:
-        res = _cf(CF_LLM, {'messages': msg, 'max_tokens': 1500, 'temperature': 0.4}, timeout=90)
+        res = _cf(CF_LLM, {'messages': [{'role': 'system', 'content': 'You are an art director for a devotional Indian mythology film.'},
+                                         {'role': 'user', 'content': ask}], 'max_tokens': 2600, 'temperature': 0.3}, timeout=120)
         txt = res.get('response') if isinstance(res, dict) else str(res)
         if not isinstance(txt, str): txt = json.dumps(txt)
-        m = re.search(r'\[.*\]', txt, re.S)
-        arr = json.loads(m.group(0)) if m else []
-        if len(arr) == len(groups) and all(isinstance(x, str) and len(x) > 15 for x in arr): out = arr
-    except (ValueError, json.JSONDecodeError) as ex:
-        notes.append('picture descriptions fell back to the script text: ' + str(ex)[:120])
+        got = {}
+        for m in re.finditer(r'^\s*\**(\d{1,2})[.):]\**\s*(.+)$', txt, re.M):
+            got.setdefault(int(m.group(1)), m.group(2).strip().strip('"'))
+        arr = [got.get(i + 1, '') for i in range(len(groups))]
+        if sum(1 for x in arr if len(x) > 30) >= len(groups) - 1:
+            out = [x if len(x) > 30 else f'Scene from the Hindu story {item["title"]}' for x in arr]
+        else:
+            notes.append(f'picture prompts: Llama gave {sum(1 for x in arr if x)} of {len(groups)}; used the script text instead')
+    except (ValueError, KeyError) as ex:
+        notes.append('picture prompts fell back to the script text: ' + str(ex)[:120])
     if out is None:
         out = [f'Scene from the Hindu story {item["title"]}: ' + ' '.join(plain(l) for l in g) for g in groups]
-    os.makedirs(cache_dir, exist_ok=True); json.dump(out, open(p, 'w'))
+    os.makedirs(cache_dir, exist_ok=True); json.dump(out, open(p, 'w')); last_descs = out
     return out
 
 
@@ -175,7 +190,8 @@ def groups_of(lines, per=2):
     return out
 
 
-def pictures(item, cache_dir, per=2):
+def pictures(item, cache_dir, per=None):
+    per = per or PER
     """[(first_line_index, last_line_index, PIL image or None)] covering every story line."""
     lines = item['lines']; extras = item.get('image_prompts') or []; gs = groups_of(lines, per)
     prov = provider()

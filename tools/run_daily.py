@@ -102,7 +102,7 @@ def main():
                         if yt.get('status'): print(sid, 'YouTube:', yt['status'])
                     except Exception as ex:
                         print(sid, 'YouTube upload skipped:', ex); log_event(dict(id=sid, event='youtube_failed', error=str(ex)))
-                summary.append((sid, f"READY {result['qc']['duration']}s")); log_event(dict(id=sid, event='ready', duration=result['qc']['duration']))
+                summary.append((sid, f"READY {result['qc']['duration']}s")); log_event(dict(id=sid, event='ready', duration=result['qc']['duration'], picture_prompts=aiimg.last_descs[:20], notes=aiimg.notes[-3:]))
                 continue
             except Exception as ex:
                 err = f'upload failed: {ex}'
