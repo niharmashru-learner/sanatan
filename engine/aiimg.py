@@ -18,6 +18,7 @@ made = [0]; notes = []
 STYLE = ('Cinematic 3D animated film still, rich detailed lighting, warm golden and saffron tones with deep blue shadows, '
          'volumetric light, shallow depth of field, epic but gentle mood, ancient India, respectful devotional depiction. '
          'Vertical 9:16 composition, main subject in the middle of the frame, empty space at the top and bottom. '
+         'Family-friendly: everyone fully and modestly dressed, women in full sarees covering the shoulders, no romance, no blood. '
          'No text, no letters, no captions, no watermark, no logo.')
 
 
@@ -25,9 +26,22 @@ CF_IMG = os.environ.get('CF_IMAGE_MODEL') or '@cf/black-forest-labs/flux-1-schne
 CF_LLM = os.environ.get('CF_TEXT_MODEL') or '@cf/meta/llama-3.3-70b-instruct-fp8-fast'
 PER = int(os.environ.get('SD_LINES_PER_PICTURE') or 1)      # one picture per spoken line
 last_descs = []
-CF_STYLE = ('Cinematic, photorealistic, epic Indian mythology film still, dramatic golden-hour lighting, rich colors, '
-            'volumetric light, detailed faces, traditional ancient Indian clothing and jewellery, respectful devotional mood, '
-            'shallow depth of field, 35mm film look, no text, no letters, no watermark')
+CF_STYLE = ('Cinematic photorealistic still from a big-budget Indian mythological film, dramatic soft lighting, rich warm colors, '
+            'volumetric light, sharp detailed faces with clear emotion, shallow depth of field, 35mm film look. '
+            'Family-friendly and devotional: everyone fully and modestly dressed in traditional ancient Indian clothing, '
+            'women in full sarees with the pallu covering the shoulders and long-sleeved blouses, dignified poses, '
+            'no romance, no blood, no gore. No text, no letters, no watermark')
+# words that pull a picture toward something revealing or violent are swapped for modest ones before drawing
+SAFE_WORDS = [(r'\b(nude|naked|topless|shirtless|bare[- ]chested|bare[- ]skinned|skimpy|revealing|low[- ]cut|cleavage|midriff|bikini|lingerie)\b', 'modestly dressed'),
+              (r'\b(sensual|seductive|sexy|alluring|voluptuous|curvy|provocative|erotic|intimate|kissing|embrac(e|ing))\b', 'graceful'),
+              (r'\b(blood(y|ied)?|gore|gory)\b', 'glowing'), (r'\b(corpse|dead body|severed|decapitat\w*)\b', 'fallen figure'),
+              (r'\b(wound(s|ed)?)\b', 'weary'),
+              (r'\b(beautiful|gorgeous|stunning)\b', 'graceful')]
+
+
+def safe(text):
+    for rx, rep in SAFE_WORDS: text = re.sub(rx, rep, text, flags=re.I)
+    return text
 
 
 def cf_enabled():
@@ -77,7 +91,7 @@ def cf_descriptions(item, groups, cache_dir):
     The model first fixes how every character looks, then repeats that look in every prompt, so people stay the same."""
     global last_descs
     plain = lambda s: re.sub(r'[{}]', '', s)
-    key = hashlib.sha1(json.dumps(['v2', CF_LLM, item['title'], [[plain(l) for l in g] for g in groups]]).encode()).hexdigest()[:20]
+    key = hashlib.sha1(json.dumps(['v3', CF_LLM, item['title'], [[plain(l) for l in g] for g in groups]]).encode()).hexdigest()[:20]
     p = os.path.join(cache_dir, f'desc_{key}.json')
     if os.path.exists(p):
         last_descs = json.load(open(p)); return last_descs
@@ -88,10 +102,15 @@ def cf_descriptions(item, groups, cache_dir):
            'Step 1: write a line starting with CAST: that fixes the look of every person or animal in the story '
            '(age, skin, hair, clothes, jewellery; for gods use their classic iconography, e.g. Vishnu: blue skin, four arms, '
            'yellow silk dhoti, golden crown, conch, discus, mace and lotus; Shiva: ash-smeared skin, blue throat, matted hair '
-           'with crescent moon, trident; Hanuman: strong monkey-faced hero with golden-orange fur, red dhoti, golden mace).\n'
+           'with crescent moon, rudraksha beads, tiger-skin garment, trident; Hanuman: strong monkey-faced hero with golden-orange fur, '
+           'red dhoti, golden mace; goddesses: crowned, gold jewellery, full silk saree; rishis: white beard, saffron robes, rudraksha).\n'
+           'Rules: family-friendly and devotional. Every woman wears a full saree with the pallu over the shoulders and a long-sleeved '
+           'blouse; nobody is shown undressed; never describe bodies as sexy or sensual; no romance; battles and deaths are shown '
+           'without blood or wounds (show the moment before, or the light of victory). Children are fully clothed.\n'
            f'Step 2: write exactly {len(groups)} numbered lines "1. ...", "2. ...". Each one: first the main subject and action, '
-           'then the place, then the light. Repeat the CAST look of every person shown in that picture. Name what is visible, '
-           'not abstract ideas: if a line is about an idea, show the character feeling or doing it. 35 to 60 words each. '
+           'then their emotion and body language, then the place, the camera (close-up, wide shot, low angle) and the light. '
+           'Repeat the CAST look of every person shown in that picture. Name what is visible, not abstract ideas: if a line is '
+           'about an idea, show the character feeling or doing it. Vary the camera from picture to picture. 45 to 70 words each. '
            'English only. No text in the picture. Reply with nothing else.')
     out = None
     try:
@@ -104,7 +123,7 @@ def cf_descriptions(item, groups, cache_dir):
             got.setdefault(int(m.group(1)), m.group(2).strip().strip('"'))
         arr = [got.get(i + 1, '') for i in range(len(groups))]
         if sum(1 for x in arr if len(x) > 30) >= len(groups) - 1:
-            out = [x if len(x) > 30 else f'Scene from the Hindu story {item["title"]}' for x in arr]
+            out = [safe(x) if len(x) > 30 else f'Scene from the Hindu story {item["title"]}' for x in arr]
         else:
             notes.append(f'picture prompts: Llama gave {sum(1 for x in arr if x)} of {len(groups)}; used the script text instead')
     except (ValueError, KeyError) as ex:
@@ -117,7 +136,7 @@ def cf_descriptions(item, groups, cache_dir):
 
 def cf_generate(desc, cache_dir, seed):
     os.makedirs(cache_dir, exist_ok=True)
-    prompt = (desc.strip() + '. ' + CF_STYLE)[:2000]
+    prompt = (safe(desc.strip()) + '. ' + CF_STYLE)[:2000]
     key = hashlib.sha1(f'{CF_IMG}|{seed}|{prompt}'.encode()).hexdigest()[:20]
     p = os.path.join(cache_dir, f'cf_{key}.jpg')
     if os.path.exists(p): return Image.open(p).convert('RGB')
