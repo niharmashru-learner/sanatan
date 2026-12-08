@@ -107,10 +107,11 @@ def cf_generate(desc, cache_dir, seed):
     p = os.path.join(cache_dir, f'cf_{key}.jpg')
     if os.path.exists(p): return Image.open(p).convert('RGB')
     try:
-        res = _cf(CF_IMG, {'prompt': prompt, 'steps': 8, 'seed': seed})
+        res = _cf(CF_IMG, {'prompt': prompt, 'steps': 8})          # this model takes no seed
     except ValueError as ex:                       # refused prompt: one retry with a softer prompt
         notes.append('Cloudflare refused one picture: ' + str(ex)[:120])
-        res = _cf(CF_IMG, {'prompt': 'Peaceful ancient Indian temple scene at golden hour, diyas glowing. ' + CF_STYLE, 'steps': 8, 'seed': seed})
+        if 'properties' in str(ex) or 'Bad input' in str(ex) and 'prompt' not in str(ex): raise RuntimeError('Cloudflare picture request format: ' + str(ex)[:200])
+        res = _cf(CF_IMG, {'prompt': 'Peaceful ancient Indian temple scene at golden hour, diyas glowing. ' + CF_STYLE, 'steps': 8})
     b64 = res.get('image') if isinstance(res, dict) else None
     if not b64: raise QuotaError('Cloudflare returned no picture')
     im = Image.open(io.BytesIO(base64.b64decode(b64))).convert('RGB'); im.save(p, quality=93); made[0] += 1
