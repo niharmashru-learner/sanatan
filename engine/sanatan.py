@@ -13,7 +13,7 @@ FD = os.path.join(ROOT, 'assets', 'fonts')
 INK1, INK2 = (22, 12, 38), (62, 14, 30)                # indigo night -> maroon
 SAF, GOLD, IV, MUTE, CARD = (255, 150, 44), (238, 192, 98), (252, 244, 228), (196, 172, 150), (44, 24, 52)
 GREEN = (120, 214, 140)
-CHANNEL = os.environ.get('SD_CHANNEL_NAME', 'Sanatan Gyaan')
+CHANNEL = os.environ.get('SD_CHANNEL_NAME', 'Jay Shree Kathaa')
 _FC = {}
 
 
@@ -209,7 +209,7 @@ def spoken_lines(item):
     """Every line the narrator says, in order, with its section. Subtitles show exactly these lines."""
     L = []
     if item['type'] == 'QUIZ':
-        L.append(('hook', f"{item['title']}! Teen sawal. Dekhte hain, aap kitne sahi kar paate hain."))
+        L.append(('hook', item['hook'] if item.get('hook') else f"{item['title']}! Teen sawal. Dekhte hain, aap kitne sahi kar paate hain."))
         for i, q in enumerate(item['quiz']):
             L.append((f'q{i}', f"Sawal {i + 1}. {q['q']}"))
             o = q['opts']; L.append((f'o{i}', f"{o[0]}, {o[1]}, {o[2]}, ya {o[3]}?"))
@@ -481,6 +481,18 @@ def frame_quiz(item, T, cues, t, em, emb):
     hs, he = T['hook']; os_, oe = T['outro']
     if t < T['q0'][0] - 0.3:
         k = ease(seg(t, 0, 0.8))
+        if item.get('hook'):                          # the Sheet's Hook: a question, in step with the voice
+            ft = F('label', 60); d.text((W / 2 - tw(item['title'], ft) / 2, 250), item['title'], font=ft, fill=GOLD + (int(255 * k),))
+            e2 = emblem('mandala', 340); im.alpha_composite(e2, (W // 2 - 170, 400))
+            f, ls = fit(item['hook'], 'disp', 900, 540, 100, 62, 1.18)
+            shown = max(1, int(sum(len(l.split()) for l in ls) * seg(t, hs, he) * 1.05) + 1); y = 830; n = 0
+            for l in ls:
+                ws = l.split(); vis = ' '.join(ws[:max(0, shown - n)]); n += len(ws)
+                if vis: rich(d, W / 2 - tw(plain(l), f) / 2, y + (1 - k) * 30, vis, f, IV, GOLD, anchor='left')
+                y += f.size * 1.18
+            fs = F('label', 60); s = '3 sawal. Kitne sahi?'
+            d.text((W / 2 - tw(s, fs) / 2, 1450), s, font=fs, fill=SAF + (int(255 * seg(t, 0.6, 1.2)),))
+            return im, d
         e2 = emblem('mandala', 420); im.alpha_composite(e2, (W // 2 - 210, 560))
         f, ls = fit(item['title'], 'disp', 900, 300, 120, 80, 1.1)
         for i, l in enumerate(ls): rich(d, W / 2, 1020 + i * f.size * 1.1 + (1 - k) * 40, l, f, IV, GOLD, alpha=int(255 * k))

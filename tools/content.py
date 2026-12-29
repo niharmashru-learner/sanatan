@@ -40,6 +40,7 @@ def row_to_item(r):
             if not ex: raise ValueError(f'Q{n} Explain is empty')
             qs.append(dict(q=q, opts=opts, ans='ABCD'.index(ans), expl=ex))
         item['quiz'] = qs
+        if g('Hook'): item['hook'] = g('Hook')   # optional for a quiz: a question that opens the video
     else:
         lines = [x.strip() for x in g('Script').split('\n') if x.strip()]
         if len(lines) < 4: raise ValueError('Script needs at least 4 lines (one sentence per line)')
@@ -64,6 +65,14 @@ HASH = {'KATHA': '#SanatanDharma #PauranikKatha #HinduMythology #Shorts',
 ABOUT = 'Har din Sanatan Dharma ki ek katha, ek jeevan ki seekh aur ek gyaan quiz.'
 
 
+def hook_title(item):
+    """YouTube title: the hook question first, then the story's name when there is room."""
+    hook = plain(item['hook']).rstrip('.'); q = [x.strip() for x in re.findall(r'[^.?!]+[.?!]?', hook) if x.strip()]
+    for x in (f"{hook} | {item['title']}", hook, f"{q[-1]} | {item['title']}"):
+        if len(x) <= 91: return x + ' #shorts'
+    return item['title'] + ' #shorts'
+
+
 def seo(item):
     t = item['type']; names = []
     src_lines = item.get('lines', []) + [item.get('hook', ''), item.get('seekh', '')]
@@ -71,16 +80,13 @@ def seo(item):
         for m in re.findall(r'\{([^}]*)\}', s):
             if m[:1].isupper() and len(m) <= 24 and m.lower() not in [n.lower() for n in names]: names.append(m)
     if t == 'QUIZ':
-        title = f"{item['title']}: 3 Sawal, Kitne Sahi? #shorts"
+        title = hook_title(item) if item.get('hook') else f"{item['title']}: 3 Sawal, Kitne Sahi? #shorts"
         qlist = '\n'.join(f"{i + 1}. {q['q']}" for i, q in enumerate(item['quiz']))
-        desc = (f"{item['title']}! Sanatan Dharma ke teen sawal. Video rok kar socho, phir jawab dekho.\n\n{qlist}\n\n"
+        desc = ((plain(item['hook']) + '\n\n' if item.get('hook') else '') + f"{item['title']}! Sanatan Dharma ke teen sawal. Video rok kar socho, phir jawab dekho.\n\n{qlist}\n\n"
                 f"Apna score comment mein likhein.\n\nSandarbh: {item['source']}\n\n{ABOUT}\n\n{HASH[t]}")
         cap = (f"{item['title']} 🪔 3 sawal, kitne sahi kar paoge?\n\n{qlist}\n\nScore comment mein batao. Sandarbh: {item['source']}")
     else:
-        hook = plain(item['hook']).rstrip('.')
-        title = f"{item['title']} | {hook}"
-        if len(title) > 88: title = item['title'] + (' | Pauranik Katha' if t == 'KATHA' else ' | Jeevan Ki Seekh')
-        title += ' #shorts'
+        title = hook_title(item)
         desc = (f"{plain(item['hook'])}\n\n{'Is katha ki seekh' if t == 'KATHA' else 'Aaj ki seekh'}: {plain(item['seekh'])}\n\n"
                 f"Sandarbh: {item['source']}\n\n{ABOUT}\n\n{HASH[t]}")
         cap = (f"{item['title']} 🪔\n\n{plain(item['hook'])}\n\nSeekh: {plain(item['seekh'])}\n\nSandarbh: {item['source']}\n\n"
