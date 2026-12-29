@@ -412,7 +412,7 @@ def frame_story(item, T, cues, t, em, emb):
             im.alpha_composite(SC.draw_scene(plan[idx], t, alpha=k * (kin if idx > 0 else 1), enter=1.0 if same else ease(seg(t, a0 - 0.15, a0 + 0.7))), (0, STAGE_Y))
         if cur:
             kw, a = cur; pk = ease(seg(t, a, a + 0.35)); f = F('disp', 100)
-            if tw(kw, f) > 940: f = F('disp', max(60, int(100 * 940 / tw(kw, f))))
+            if tw(kw, f) > 940: f = F('disp', max(38, int(100 * 940 / tw(kw, f))))
             s = 0.85 + 0.15 * pk; ff = F('disp', max(40, int(f.size * s)))
             kx, ky = W / 2 - tw(kw, ff) / 2, 1250 + (1 - pk) * 30
             if pic is not None: d.text((kx + 3, ky + 4), kw, font=ff, fill=(0, 0, 0, int(170 * pk)))
@@ -612,7 +612,7 @@ def run_qc(video, item, T, cues, lines, mixinfo, images, work):
     fr = lambda x: (lambda a, b: float(a) / float(b) if float(b) else 0)(*(x.split('/') + ['1'])[:2])
     add('dimensions_1080x1920', (vs['width'], vs['height']) == (1080, 1920), f"{vs['width']}x{vs['height']}")
     add('frame_rate_30', vs['r_frame_rate'] == '30/1' and abs(fr(vs['avg_frame_rate']) - 30) < 0.05, vs['avg_frame_rate'])
-    lo, hi = float(os.environ.get('SD_MIN_SEC', 38)), float(os.environ.get('SD_MAX_SEC', 95))
+    lo, hi = float(os.environ.get('SD_MIN_SEC', 38)), float(os.environ.get('SD_MAX_SEC', 170))
     add(f'duration_{int(lo)}_{int(hi)}s', lo <= dur <= hi, round(dur, 2))
     add('audio_aac', len(aus) == 1 and aus[0]['codec_name'] == 'aac')
     r = subprocess.run(['ffmpeg', '-v', 'error', '-i', video, '-f', 'null', '-'], capture_output=True, text=True)

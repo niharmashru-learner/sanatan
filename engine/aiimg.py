@@ -115,7 +115,7 @@ def cf_descriptions(item, groups, cache_dir):
     out = None
     try:
         res = _cf(CF_LLM, {'messages': [{'role': 'system', 'content': 'You are an art director for a devotional Indian mythology film.'},
-                                         {'role': 'user', 'content': ask}], 'max_tokens': 2600, 'temperature': 0.3}, timeout=120)
+                                         {'role': 'user', 'content': ask}], 'max_tokens': 5000, 'temperature': 0.3}, timeout=120)
         txt = res.get('response') if isinstance(res, dict) else str(res)
         if not isinstance(txt, str): txt = json.dumps(txt)
         got = {}
