@@ -174,3 +174,6 @@
 {"id": "SD-014", "event": "attempt_failed", "attempt": 1, "error": "duration_38_170s: 36.6", "at": "2027-01-02T01:46:12+00:00"}
 {"id": "SD-014", "event": "attempt_failed", "attempt": 2, "error": "duration_38_170s: 36.6", "at": "2027-01-02T01:47:29+00:00"}
 {"id": "SD-014", "event": "failed", "error": "duration_38_170s: 36.6", "at": "2027-01-02T01:47:29+00:00"}
+{"id": "SD-014", "event": "attempt_failed", "attempt": 1, "error": "duration_38_170s: 37.8", "at": "2027-01-02T08:38:33+00:00"}
+{"id": "SD-014", "event": "attempt_failed", "attempt": 2, "error": "duration_38_170s: 37.8", "at": "2027-01-02T08:39:58+00:00"}
+{"id": "SD-014", "event": "failed", "error": "duration_38_170s: 37.8", "at": "2027-01-02T08:39:58+00:00"}
