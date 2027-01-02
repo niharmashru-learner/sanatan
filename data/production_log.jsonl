@@ -171,3 +171,6 @@
 {"id": "SD-014", "event": "attempt_failed", "attempt": 2, "error": "duration_38_170s: 37.03", "at": "2027-01-01T19:12:58+00:00"}
 {"id": "SD-014", "event": "failed", "error": "duration_38_170s: 37.03", "at": "2027-01-01T19:12:58+00:00"}
 {"id": "SD-015", "event": "ready", "duration": 59.2, "picture_prompts": ["Ravan drags Sita, determined, in a dense forest, wide shot, warm light, Ravan, Sita.", "Jatayu listens, concerned, in a tree, close-up, soft light, Jatayu.", "Jatayu fights Ravan, brave, in a clearing, low angle, intense light, Jatayu, Ravan.", "Ravan breaks Jatayu's wings, victorious, on a rocky hill, wide shot, harsh light, Ravan, Jatayu.", "Jatayu waits, weak, on a mountain slope, close-up, gentle light, Jatayu.", "Ram mourns Jatayu, sad, in a funeral pyre, low angle, golden light, Ram, Jatayu."], "notes": [], "at": "2027-01-01T19:16:06+00:00"}
+{"id": "SD-014", "event": "attempt_failed", "attempt": 1, "error": "duration_38_170s: 36.6", "at": "2027-01-02T01:46:12+00:00"}
+{"id": "SD-014", "event": "attempt_failed", "attempt": 2, "error": "duration_38_170s: 36.6", "at": "2027-01-02T01:47:29+00:00"}
+{"id": "SD-014", "event": "failed", "error": "duration_38_170s: 36.6", "at": "2027-01-02T01:47:29+00:00"}
